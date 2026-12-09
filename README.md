@@ -1,34 +1,30 @@
 # PIQT SymbolData
 
-MatriksIQ için bar verisi aktarım sistemi. İki dosyadan oluşur:
+MatriksIQ'daki bar verisini dosyaya yedekler ve canlıda tek bir yerden sorgulanabilir hâle getirir. Başka bir program (ör. Python) yerel soket üzerinden istediği sembol ve periyodun barlarını çekebilir.
+
+İki dosyadan oluşur:
 
 | Dosya | Tür | Görevi |
 |---|---|---|
-| `SymbolData` | Strateji (algo) | Backtestte barları CSV'ye yazar. Canlıda tüm CSV'leri belleğe alır, taramadan gelen barları birleştirir ve gelen sorgulara veri döner. |
-| `SymbolData_Exp` | Tarama (explorer) | Sembollerin barlarını CSV'ye yazar (eksikleri tamamlar, son barı günceller) ve aynı barları stratejiye soketle iletir. |
+| `PIQT_SymbolData.mtxiq` | Strateji | Backtest optimizasyonunda barları CSV'ye yazar. Canlıda tüm CSV'leri belleğe alır, taramadan gelen barları ekler ve sorgulara cevap verir. |
+| `PIQT_SymbolData_Exp.mtxiq` | Tarama | Sembollerin yeni barlarını CSV'ye yazar ve aynı barları stratejiye iletir. |
 
-## Nasıl çalışır
+## Hızlı başlangıç
 
-```
- Backtest ──► SymbolData ──► CSV dosyaları ◄── SymbolData_Exp (tarama, dakikada bir)
-                                  │                      │
-                          açılışta okunur         değişen barlar (9500)
-                                  ▼                      ▼
-                       SymbolData (canlı): Dictionary<"SEMBOL|PERIYOT", bar listesi>
-                                  │
-                          sorgu soketi (9501) ◄── istemci (GET / LIST)
-```
+1. İki `.mtxiq` dosyasını indirip MatriksIQ'ya ekleyin (dosyaya tıklayın, sonra **Download raw file** düğmesine basın).
+2. **Backtest optimizasyonu:** Stratejiyi, verisini istediğiniz **semboller ve periyotlar** için backtest optimizasyonuyla çalıştırın. (Normal backtest tek sembol ve tek periyotla çalışır. Optimizasyonda birden çok sembol ve periyot seçilebilir.) Geçmiş veriler CSV dosyalarına yazılır ve böylece yedeklenmiş olur.
+3. **Canlı:** Aynı stratejiyi sembolden bağımsız çalıştırın (sembol seçimi önemli değildir, varsayılan kalabilir). Strateji, dosyalardaki **tüm** sembol ve periyotları okur. Debug'da şu satır görünmelidir: `PIQT yüklendi: N seri, M bar ...`
+4. **Tarama:** Taramayı sembol listesi ve periyotla çalıştırın (dakikada bir önerilir). Yeni gelen barlar hem stratejideki veriye hem CSV dosyasına birleştirilir.
 
-1. **Backtest** (`LiveMode = false`): `SymbolData` eldeki tüm barları CSV'ye yazar. Dosya yoksa hepsini, varsa yalnızca eksik yeni barları ekler.
-2. **Tarama**: `SymbolData_Exp` her çalışmada sembolün son barlarını okur. CSV'ye eksik barları ekler, son barı değiştiyse günceller. Yazdığı barları `127.0.0.1:9500` üzerinden stratejiye iletir. Strateji çalışmıyorsa soket sessizce atlanır, veri zaten CSV'dedir.
-3. **Canlı** (`LiveMode = true`): `SymbolData` açılışta `SymbolData` klasöründeki **tüm** CSV'leri (seçili sembol ve periyottan bağımsız) paralel olarak belleğe yükler. Veri, `"SEMBOL|PERIYOT"` anahtarlı bir sözlükte, zamana göre sıralı bar listesi olarak tutulur. Taramadan gelen barlar zaman damgasına göre birleştirilir: aynı zamanlı bar güncellenir, yeni bar eklenir.
+Sonrasında istemciler `127.0.0.1:9501` üzerinden veri sorgulayabilir ([Sorgu soketi](#sorgu-soketi-9501)).
 
 ## Dosya yapısı
 
 ```
 <Matriks klasörü>\AlgoPIQT\SymbolData\<SEMBOL>\<SEMBOL><PERIYOT>.csv
-örn. C:\MatriksIQ\AlgoPIQT\SymbolData\GARAN\GARANMin1.csv
 ```
+
+Periyot adı dosya adındaki gibidir: `Min1`, `Min5`, `Min15`, `Day` vb.
 
 CSV biçimi (`;` ayraçlı, ondalık nokta, yerel saat):
 
@@ -37,18 +33,11 @@ Date;Time;Open;High;Low;Close;WClose;Volume
 07.12.2026;17:57;137.6;137.6;137.5;137.6;137.5815;18489
 ```
 
-Periyot adı dosya adındaki gibidir: `Min1`, `Min5`, `Min15`, `Day` vb. Eski, virgüllü ondalık biçimi de okunur.
-
-## Portlar (yalnızca 127.0.0.1)
-
-| Port | Yön | Kullanım |
-|---|---|---|
-| **9500** | Tarama → Strateji | Tarama bar gönderir |
-| **9501** | İstemci ↔ Strateji | İstek atılır, cevap gelir |
+Eski, virgüllü ondalık biçimi de okunur. Dosya adında periyot sayısı yoksa (`Min`), sayı bar zamanlarından hesaplanır.
 
 ## Sorgu soketi (9501)
 
-Metin tabanlı, her istek tek satır, satır sonu `\n`. Bağlanıp istek gönderin, cevabı okuyun.
+Yalnızca `127.0.0.1`. Metin tabanlı, her istek tek satır, satır sonu `\n`. Bağlanıp isteği gönderin, cevabı okuyun.
 
 ### Bar isteği
 
@@ -57,7 +46,7 @@ GET;SEMBOL;PERIYOT;adet;baslangicTicks
 ```
 
 - `adet`: son kaç bar (`0` = hepsi)
-- `baslangicTicks`: bu zamandan (dahil) sonrası (`0` = sınırsız). Zaman, .NET `DateTime.Ticks` değeridir.
+- `baslangicTicks`: bu zamandan (dahil) sonrası (`0` = sınırsız)
 
 ### Cevap
 
@@ -70,7 +59,7 @@ END
 
 Hata durumunda tek satır: `ERR;mesaj`. Sembol veya periyot yüklü değilse `OK;0` ve ardından `END` döner.
 
-`ticks`, 0001-01-01'den beri geçen 100 nanosaniyelik birimdir (.NET `DateTime.Ticks`). Python'da: `datetime(1,1,1) + timedelta(microseconds=ticks // 10)`.
+`ticks`, .NET `DateTime.Ticks` değeridir (0001-01-01'den beri geçen 100 nanosaniyelik birim). Python'da: `datetime(1,1,1) + timedelta(microseconds=ticks // 10)`.
 
 ### Diğer komutlar
 
@@ -102,28 +91,11 @@ def piqt_get(sembol, periyot, adet=0, baslangic_ticks=0, host="127.0.0.1", port=
             barlar.append((zaman, float(o), float(h), float(l), float(c), float(w), float(v)))
         return barlar
 
-print(piqt_get("GARAN", "Min1", 500))
+# sembol ve periyodu kendi kullandığınız değerlerle değiştirin
+barlar = piqt_get("SEMBOL", "Min1", adet=500)
 ```
-
-## Tarama → Strateji soketi (9500)
-
-Taramanın kullandığı iç protokoldür. Her satır bir bardır:
-
-```
-SEMBOL;PERIYOT;ticks;Open;High;Low;Close;WClose;Volume
-```
-
-Strateji bu barı ilgili serideki aynı zamanlı barla değiştirir ya da sona ekler. Strateji sonradan başlarsa, taramanın bağlanmadan önce yazdığı barlar CSV'den tazelenir.
-
-## Kurulum
-
-1. İki dosyayı Matriks'e ekleyin.
-2. Tarama: sembol listesi ve periyotla çalıştırın (dakikada bir önerilir). Dosya adındaki periyotta sayı yoksa (`Min`), bar zamanlarından hesaplanır (`Min1`, `Min5`...).
-3. Strateji: backtestle CSV'leri oluşturun, canlıda çalıştırın. Canlıda Debug'da şu satır görünmelidir: `PIQT yüklendi: N seri, M bar ...`
 
 ## Notlar
 
 - Soketler yalnızca `127.0.0.1`'de dinler, kimlik doğrulama yoktur.
-- Strateji yeniden başlatılırsa portlar bir önceki örnekten devralınır. Eski örnek bir önceki sürümden kalmışsa Matriks'in yeniden başlatılması gerekebilir. Bu durumda Debug'da `PIQT soket hatası` görünür.
 - Tüm CSV'ler belleğe alınır (bar başına yaklaşık 56 bayt). Çok sayıda sembol ve periyotta RAM kullanımına dikkat edin.
-- Taramanın yalnızca gördüğü son bar penceresi kadar veri gönderebilmesi nedeniyle, tarama uzun süre kapalı kalırsa aradaki barlar eksik kalır. Bu durumda Debug'da `BOŞLUK` uyarısı çıkar. Eksik barları backtestle yeniden yazdırın.
